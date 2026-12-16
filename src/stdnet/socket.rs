@@ -126,14 +126,8 @@ impl Socket {
     }
 
     fn recv_with_flags(&self, buf: &mut [u8], flags: c_int) -> io::Result<usize> {
-        let ret = cvt(unsafe {
-            recv(
-                self.0,
-                buf.as_mut_ptr() as *mut _,
-                buf.len() as c_int,
-                flags,
-            )
-        })?;
+        let len = buf.len().min(c_int::MAX as usize) as c_int;
+        let ret = cvt(unsafe { recv(self.0, buf.as_mut_ptr() as *mut _, len, flags) })?;
         Ok(ret as usize)
     }
 
@@ -142,7 +136,8 @@ impl Socket {
     }
 
     pub fn write(&self, buf: &[u8]) -> io::Result<usize> {
-        let ret = cvt(unsafe { send(self.0, buf as *const _ as *const _, buf.len() as c_int, 0) })?;
+        let len = buf.len().min(c_int::MAX as usize) as c_int;
+        let ret = cvt(unsafe { send(self.0, buf as *const _ as *const _, len, 0) })?;
         Ok(ret as usize)
     }
 
