@@ -27,7 +27,9 @@ mod c {
 
     impl fmt::Debug for sockaddr_un {
         fn fmt(&self, fmt: &mut fmt::Formatter) -> fmt::Result {
-            let path = unsafe { CStr::from_ptr(&self.sun_path as *const _ as *const i8).to_str() };
+            let path = CStr::from_bytes_until_nul(&self.sun_path)
+                .ok()
+                .and_then(|c| c.to_str().ok());
             fmt.debug_struct("sockaddr_un")
                 .field("sun_family", &self.sun_family)
                 .field("sun_path", &path.unwrap_or("???"))
@@ -146,10 +148,17 @@ impl SocketAddr {
     }
 
     fn from_parts(addr: c::sockaddr_un, mut len: c_int) -> io::Result<SocketAddr> {
+        let offset = sun_path_offset(&addr) as c_int;
+        let max_len = mem::size_of::<c::sockaddr_un>() as c_int;
         if len == 0 {
             // When there is a datagram from unnamed unix socket
             // linux returns zero bytes of address
-            len = sun_path_offset(&addr) as c_int; // i.e. zero-length address
+            len = offset; // i.e. zero-length address
+        } else if len < offset || len > max_len {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid Unix socket address length",
+            ));
         } else if addr.sun_family != c::AF_UNIX {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -235,8 +244,14 @@ impl SocketAddr {
         } else if self.addr.sun_path[0] == 0 {
             AddressKind::Abstract(&path[1..len])
         } else {
-            let pathname = unsafe { CStr::from_bytes_with_nul_unchecked(&path[..len]) };
-            AddressKind::Pathname(Path::new(pathname.to_str().unwrap()))
+            let bytes = match CStr::from_bytes_until_nul(&path[..len]) {
+                Ok(cstr) => cstr.to_bytes(),
+                Err(_) => &path[..len],
+            };
+            match std::str::from_utf8(bytes) {
+                Ok(s) => AddressKind::Pathname(Path::new(s)),
+                Err(_) => AddressKind::Unnamed,
+            }
         }
     }
 }
@@ -285,3 +300,42 @@ impl fmt::Display for AsciiEscaped<'_> {
 
 pub use self::ext::{AcceptAddrs, AcceptAddrsBuf, UnixListenerExt, UnixStreamExt};
 pub use self::net::{UnixListener, UnixStream};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socket_addr_from_parts_rejects_out_of_bounds_len() {
+        let mut addr: c::sockaddr_un = unsafe { mem::zeroed() };
+        addr.sun_family = c::AF_UNIX;
+
+        assert!(SocketAddr::from_parts(addr, -1).is_err());
+        assert!(SocketAddr::from_parts(addr, 1).is_err());
+        let too_large = mem::size_of::<c::sockaddr_un>() as c_int + 1;
+        assert!(SocketAddr::from_parts(addr, too_large).is_err());
+    }
+
+    #[test]
+    fn socket_addr_handles_multiple_trailing_nuls() {
+        let mut addr: c::sockaddr_un = unsafe { mem::zeroed() };
+        addr.sun_family = c::AF_UNIX;
+        let path = b"C:\\temp\\test.sock";
+        addr.sun_path[..path.len()].copy_from_slice(path);
+
+        // Windows getsockname/getpeername can return full struct size with trailing NULs.
+        let full_len = mem::size_of::<c::sockaddr_un>() as c_int;
+        let sa = SocketAddr::from_parts(addr, full_len).unwrap();
+        assert_eq!(sa.as_pathname(), Some(Path::new("C:\\temp\\test.sock")));
+    }
+
+    #[test]
+    fn sockaddr_un_debug_handles_unterminated_path() {
+        let addr = c::sockaddr_un {
+            sun_family: c::AF_UNIX,
+            sun_path: [b'a'; 108],
+        };
+        let rendered = format!("{:?}", addr);
+        assert!(rendered.contains("???"));
+    }
+}
