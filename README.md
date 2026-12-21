@@ -7,7 +7,7 @@ standard library's [support for Unix sockets][std].
 
 ## Structure
 
-Most of the exported types in `uds_windows` are analagous to the Unix-specific
+Most of the exported types in `uds_windows` are analogous to the Unix-specific
 types in [std], but have been adapted for Windows.
 
 Two "extension" traits, `UnixListenerExt` and `UnixStreamExt`, and their
@@ -25,5 +25,5 @@ Support for Unix domain sockets was introduced in Windows 10
 
 ## License
 
-This project is licensed under MIT license ([LICENSE](LICENSE) or
+This project is licensed under the MIT license ([LICENSE](LICENSE) or
 https://opensource.org/license/mit).
