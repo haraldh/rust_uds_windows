@@ -8,3 +8,6 @@ pub use crate::stdnet::{
     from_path, AcceptAddrs, AcceptAddrsBuf, SocketAddr, UnixListener, UnixListenerExt, UnixStream,
     UnixStreamExt,
 };
+
+#[cfg(all(windows, feature = "tokio"))]
+pub use crate::stdnet::tokio;

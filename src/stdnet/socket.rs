@@ -90,9 +90,13 @@ impl Socket {
     // socketpair() not supported on Windows
     // pub fn new_pair(fam: c_int, ty: c_int) -> io::Result<(Socket, Socket)> { ... }
 
-    pub fn accept(&self, storage: *mut SOCKADDR, len: *mut c_int) -> io::Result<Socket> {
+    pub fn accept(
+        listener: BorrowedSocket<'_>,
+        storage: *mut SOCKADDR,
+        len: *mut c_int,
+    ) -> io::Result<Socket> {
         let socket = unsafe {
-            match accept(self.0, storage, len) {
+            match accept(listener.as_raw_socket() as _, storage, len) {
                 INVALID_SOCKET => Err(last_error()),
                 n => Ok(Socket(n)),
             }
