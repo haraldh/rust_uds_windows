@@ -13,15 +13,26 @@ env:
 
 jobs:
   build:
-
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain:
+          - stable
+          - "1.77"
 
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v4
     - name: Generate lockfile
-      run: cargo generate-lockfile
       env:
-        CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+        # Prefer compatible dependencies for Rust 1.77.
+        CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: ${{ matrix.rust == '1.77' && 'fallback' || env.CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS }}
+      run: cargo generate-lockfile
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: ${{ matrix.toolchain }}
+        components: rustfmt, clippy
     - name: Run fmt
       run: cargo fmt --all -- --check
     - name: Run clippy
