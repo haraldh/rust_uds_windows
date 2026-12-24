@@ -13,6 +13,46 @@ types in [std], but have been adapted for Windows.
 Two "extension" traits, `UnixListenerExt` and `UnixStreamExt`, and their
 implementations, were adapted from their TCP counterparts in the [miow] library.
 
+## Using sockets with Tokio
+
+Enable the optional `tokio` feature for asynchronous Unix domain sockets.
+The example uses Tokio's `macros`, `rt`, and `io-util` features.
+
+```toml
+[dependencies]
+uds_windows = { version = "1", features = ["tokio"] }
+tokio = { version = "1", features = ["macros", "rt", "io-util"] }
+```
+
+```rust
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use uds_windows::tokio::{UnixListener, UnixStream};
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> std::io::Result<()> {
+    let listener = UnixListener::bind("example.sock")?;
+    let ((mut server, _), mut client) =
+        tokio::try_join!(listener.accept(), UnixStream::connect("example.sock"))?;
+
+    client.write_all(b"hello").await?;
+    client.shutdown().await?;
+    let mut message = String::new();
+    server.read_to_string(&mut message).await?;
+    assert_eq!(message, "hello");
+    drop(listener);
+    std::fs::remove_file("example.sock")?;
+    Ok(())
+}
+```
+
+The async types use Tokio's Windows I/O driver. Streams implement `AsyncRead`
+and `AsyncWrite`. Both types implement `Send` and `Sync` and can take ownership
+of an existing synchronous socket through `from_std`, which enables nonblocking
+mode. Create them inside a runtime with I/O enabled.
+
+The top-level `uds_windows::UnixListener` and `uds_windows::UnixStream` keep
+their synchronous API and block by default.
+
 ## Windows support for Unix domain sockets
 
 Support for Unix domain sockets was introduced in Windows 10

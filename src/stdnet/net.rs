@@ -13,6 +13,9 @@ use windows_sys::Win32::Networking::WinSock::{
     bind, connect, getpeername, getsockname, listen, SO_RCVTIMEO, SO_SNDTIMEO,
 };
 
+#[cfg(feature = "tokio")]
+pub mod tokio;
+
 use super::socket::{init, Socket};
 use super::{c, cvt, from_sockaddr_un, sockaddr_un, SocketAddr};
 
@@ -64,20 +67,21 @@ impl UnixStream {
     /// ```
     pub fn connect<P: AsRef<Path>>(path: P) -> io::Result<UnixStream> {
         init();
-        fn inner(path: &Path) -> io::Result<UnixStream> {
-            unsafe {
-                let inner = Socket::new()?;
-                let (addr, len) = sockaddr_un(path)?;
+        let stream = Self(Socket::new()?);
+        stream.connect_to(path.as_ref())?;
+        Ok(stream)
+    }
 
-                cvt(connect(
-                    inner.as_raw_socket() as _,
-                    &addr as *const _ as *const _,
-                    len,
-                ))?;
-                Ok(UnixStream(inner))
-            }
+    fn connect_to(&self, path: &Path) -> io::Result<()> {
+        unsafe {
+            let (addr, len) = sockaddr_un(path)?;
+            cvt(connect(
+                self.as_raw_socket() as _,
+                &addr as *const _ as *const _,
+                len,
+            ))?;
         }
-        inner(path.as_ref())
+        Ok(())
     }
 
     /// Creates a new independently owned handle to the underlying socket.
@@ -424,9 +428,13 @@ impl UnixListener {
     /// }
     /// ```
     pub fn accept(&self) -> io::Result<(UnixStream, SocketAddr)> {
+        Self::accept_from(self.0.as_socket())
+    }
+
+    fn accept_from(listener: BorrowedSocket<'_>) -> io::Result<(UnixStream, SocketAddr)> {
         let mut storage: c::sockaddr_un = unsafe { mem::zeroed() };
         let mut len = mem::size_of_val(&storage) as c_int;
-        let sock = self.0.accept(&mut storage as *mut _ as *mut _, &mut len)?;
+        let sock = Socket::accept(listener, &mut storage as *mut _ as *mut _, &mut len)?;
         let addr = from_sockaddr_un(storage, len)?;
         Ok((UnixStream(sock), addr))
     }

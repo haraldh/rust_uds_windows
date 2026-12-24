@@ -11,6 +11,8 @@ use windows_sys::Win32::Networking::WinSock::{WSAGetLastError, SOCKADDR};
 mod ext;
 mod net;
 mod socket;
+#[cfg(feature = "tokio")]
+pub use net::tokio;
 
 mod c {
     use std::ffi::CStr;
@@ -304,6 +306,17 @@ pub use self::net::{UnixListener, UnixStream};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn socket_types_are_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+
+        assert_send_sync::<UnixListener>();
+        assert_send_sync::<UnixStream>();
+        assert_send_sync::<SocketAddr>();
+        assert_send_sync::<AcceptAddrsBuf>();
+        assert_send_sync::<AcceptAddrs<'_>>();
+    }
 
     #[test]
     fn socket_addr_from_parts_rejects_out_of_bounds_len() {

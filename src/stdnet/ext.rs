@@ -55,10 +55,8 @@ impl fmt::Debug for AcceptAddrsBuf {
 
 /// The parsed return value of `AcceptAddrsBuf`
 pub struct AcceptAddrs<'a> {
-    local: *mut SOCKADDR,
-    local_len: c_int,
-    remote: *mut SOCKADDR,
-    remote_len: c_int,
+    local: Option<SocketAddr>,
+    remote: Option<SocketAddr>,
     _data: &'a AcceptAddrsBuf,
 }
 
@@ -298,7 +296,7 @@ fn socket_addr_to_ptrs(addr: &SocketAddr) -> (*const SOCKADDR, c_int) {
 }
 
 unsafe fn ptrs_to_socket_addr(ptr: *const SOCKADDR, len: c_int) -> Option<SocketAddr> {
-    if (len as usize) < mem::size_of::<c_int>() {
+    if ptr.is_null() || len < mem::size_of::<c_int>() as c_int {
         return None;
     }
     match (*ptr).sa_family {
@@ -601,13 +599,10 @@ impl AcceptAddrsBuf {
     /// This function can be called after a call to `accept_overlapped` has
     /// succeeded to parse out the data that was written in.
     pub fn parse(&self, socket: &UnixListener) -> io::Result<AcceptAddrs<'_>> {
-        let mut ret = AcceptAddrs {
-            local: std::ptr::null_mut(),
-            local_len: 0,
-            remote: std::ptr::null_mut(),
-            remote_len: 0,
-            _data: self,
-        };
+        let mut local = std::ptr::null_mut();
+        let mut remote = std::ptr::null_mut();
+        let mut local_len = 0;
+        let mut remote_len = 0;
         let ptr = GETACCEPTEXSOCKADDRS.get(socket.as_raw_socket() as SOCKET)?;
         assert!(ptr != 0);
         unsafe {
@@ -618,12 +613,17 @@ impl AcceptAddrsBuf {
                 b,
                 c,
                 d,
-                &mut ret.local,
-                &mut ret.local_len,
-                &mut ret.remote,
-                &mut ret.remote_len,
+                &mut local,
+                &mut local_len,
+                &mut remote,
+                &mut remote_len,
             );
-            Ok(ret)
+            // Copy the addresses while the pointers into the buffer are local.
+            Ok(AcceptAddrs {
+                local: ptrs_to_socket_addr(local, local_len),
+                remote: ptrs_to_socket_addr(remote, remote_len),
+                _data: self,
+            })
         }
     }
 
@@ -642,12 +642,12 @@ impl AcceptAddrs<'_> {
     /// Returns the local socket address contained in this buffer.
     #[allow(dead_code)]
     pub fn local(&self) -> Option<SocketAddr> {
-        unsafe { ptrs_to_socket_addr(self.local, self.local_len) }
+        self.local
     }
 
     /// Returns the remote socket address contained in this buffer.
     pub fn remote(&self) -> Option<SocketAddr> {
-        unsafe { ptrs_to_socket_addr(self.remote, self.remote_len) }
+        self.remote
     }
 }
 
