@@ -11,7 +11,7 @@ use std::mem;
 use std::os::windows::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use windows_sys::core::{BOOL, GUID};
+use windows_sys::core::GUID;
 use windows_sys::Win32::Foundation::{FALSE, TRUE};
 use windows_sys::Win32::Networking::WinSock::{
     bind, setsockopt, WSAGetLastError, WSAGetOverlappedResult, WSAIoctl, WSARecv, WSASend,
@@ -22,6 +22,9 @@ use windows_sys::Win32::System::IO::OVERLAPPED;
 
 use super::net::{UnixListener, UnixStream};
 use super::{c, from_sockaddr_un, sun_path_offset, SocketAddr};
+
+#[allow(clippy::upper_case_acronyms)]
+type BOOL = i32;
 
 /// A buffer in which an accepted socket's address will be stored
 ///
